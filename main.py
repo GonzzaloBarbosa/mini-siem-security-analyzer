@@ -1,9 +1,29 @@
-
 import csv
 import json
 from pathlib import Path
-from collections import defaultdict
+from collections import defaultdict, deque
 from datetime import datetime, timedelta
+
+WINDOW = timedelta(minutes=5)
+FAILURE_THRESHOLD = 5
+
+
+def brute_force_times(timestamps):
+    """Emit the first threshold crossing per burst of failures from one IP."""
+    recent = deque(maxlen=FAILURE_THRESHOLD)
+    alerted = False
+    for current in sorted(timestamps):
+        # A gap longer than the window starts a new burst.
+        if recent and current - recent[-1] > WINDOW:
+            recent.clear()
+            alerted = False
+        recent.append(current)
+        if alerted or len(recent) < FAILURE_THRESHOLD:
+            continue
+        if current - recent[0] <= WINDOW:
+            alerted = True
+            yield current
+
 
 # 1. Ler os logs de autenticação
 logs = []
@@ -31,26 +51,18 @@ for log in logs:
 
 # 3. Detetar 5 falhas num intervalo de 5 minutos
 for ip, timestamps in failed_logins.items():
-    timestamps.sort()
+    for alert_time in brute_force_times(timestamps):
+        print("[ALERT] Possible brute-force attack detected!")
+        print(f"Source IP: {ip}")
+        print("Reason: 5 failed login attempts within 5 minutes")
 
-    for i in range(len(timestamps) - 4):
-        first_attempt = timestamps[i]
-        fifth_attempt = timestamps[i + 4]
-
-        if fifth_attempt - first_attempt <= timedelta(minutes=5):
-            print("[ALERT] Possible brute-force attack detected!")
-            print(f"Source IP: {ip}")
-            print("Reason: 5 failed login attempts within 5 minutes")
-
-            alerts.append({
-                "rule": "BRUTE_FORCE",
-                "severity": "MEDIUM",
-                "source_ip": ip,
-                "timestamp": fifth_attempt.isoformat(),
-                "description": "5 failed login attempts within 5 minutes"
-            })
-        
-            break
+        alerts.append({
+            "rule": "BRUTE_FORCE",
+            "severity": "MEDIUM",
+            "source_ip": ip,
+            "timestamp": alert_time.isoformat(),
+            "description": "5 failed login attempts within 5 minutes"
+        })
 
 # 4. Detetar login bem-sucedido após várias falhas
 for log in logs:
@@ -65,10 +77,10 @@ for log in logs:
     recent_failures = [
         timestamp
         for timestamp in failed_logins[ip]
-        if timedelta(0) < success_time - timestamp <= timedelta(minutes=5)
+        if timedelta(0) < success_time - timestamp <= WINDOW
     ]
 
-    if len(recent_failures) >= 5:
+    if len(recent_failures) >= FAILURE_THRESHOLD:
         print("\n[ALERT] Suspicious successful login detected!")
         print(f"Source IP: {ip}")
         print(f"Username: {username}")
