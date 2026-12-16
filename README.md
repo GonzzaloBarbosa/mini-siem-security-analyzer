@@ -5,7 +5,7 @@ A lightweight Python-based security log analyzer designed to explore SIEM fundam
 
 ## Overview
 
-This project processes simulated authentication logs and identifies suspicious login patterns using configurable detection logic.
+This project processes simulated authentication logs and identifies suspicious login patterns using rule-based detection logic.
 
 It demonstrates a basic security monitoring workflow:
 
@@ -38,6 +38,12 @@ No external Python dependencies are required.
 
 Severity levels are illustrative and do not represent a production risk assessment.
 
+### When does the same IP trigger another alert?
+
+The analyzer raises one `BRUTE_FORCE` alert when five failures from one IP fall within a five-minute window, including the exact five-minute boundary. Further failures belong to the same burst until **more than five minutes** pass between consecutive failures from that IP. After that gap, the next burst needs five failures of its own.
+
+For example, five failures at 10:00 and another five at 11:00 generate two alerts if there are no intervening failures. Twelve failures in twelve seconds generate one. A continuous stream can stay in the same burst indefinitely. Successful logins are evaluated separately.
+
 ## Project Structure
 
 ```text
@@ -47,6 +53,7 @@ mini-siem-security-analyzer/
 ├── reports/
 │   └── security_alerts.json  (generated locally)
 ├── main.py
+├── test_analyzer.py
 ├── .gitignore
 └── README.md
 ```
@@ -72,12 +79,13 @@ The application generates a JSON report at:
 
 ## Testing
 
-Two scenarios have been manually validated:
+Run the automated tests from the repository root with Python's standard library.
 
-1. **Suspicious activity:** Five failed authentication attempts followed by a successful login from the same IP. Expected result: 2 alerts.
-2. **Normal activity:** Two failed authentication attempts followed by a successful login. Expected result: 0 alerts.
+```bash
+python -m unittest -v
+```
 
-These tests confirm the behavior of the implemented thresholds; they do not establish production detection accuracy.
+Each test runs the analyzer in a temporary directory with simulated CSV events and checks the resulting JSON. The tests cover repeated bursts, overlapping windows, exact time boundaries, out-of-order input, separate source IPs, and successful logins after both normal and suspicious activity. They leave the sample logs and local report untouched.
 
 ## Limitations
 
@@ -92,7 +100,6 @@ This is an educational security log analyzer, not a full SIEM platform.
 ## Future Improvements
 
 - Parse Linux SSH authentication logs
-- Add automated unit tests
 - Make detection thresholds configurable
 - Introduce additional detection rules
 - Explore integration with Splunk or the Elastic Stack
